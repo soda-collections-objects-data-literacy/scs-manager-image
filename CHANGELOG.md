@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- PHP leaves the call arguments out of exception backtraces
+  (`zend.exception_ignore_args = On`), so logged errors stay short.
+
 ## 3.11.0 - 2026-11-27
 
 ### Changed
