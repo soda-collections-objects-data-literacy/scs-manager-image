@@ -2,8 +2,19 @@
 
 ## [Unreleased]
 
+## 3.11.1 - 2026-11-30
+
 ### Changed
 
+- Ships SODa SCS Manager module 4.9.1: the Files section of a project page
+  connects Drive again, a stored Drive app password survives a Nextcloud
+  maintenance, expired SSO logins are renewed or the user is asked to log in
+  again, missing project Team Folders are created when an application needs
+  them, and failed service requests are logged as one short line.
+  **After the update, run
+  `drush soda_scs_manager:backfill-project-team-folders --all --dry-run` once
+  to find older projects without a Team Folder.**
+- Theme: style for the "Log in again" link of the Drive status.
 - PHP leaves the call arguments out of exception backtraces
   (`zend.exception_ignore_args = On`), so logged errors stay short.
 
