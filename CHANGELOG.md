@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## 3.12.0 - 2026-12-02
+
+### Changed
+
+- Ships SODa SCS Manager module 4.10.0: the create-project wizard shows
+  errors that belong to no field and does not report a WissKI as failed
+  when only the connection dropped; snapshots pull their helper image and
+  clean up after a failure; renames reach WebProtégé and the WissKI folder
+  binds; "Open" links follow settings changes and no longer end in 404 or
+  "Access denied"; anonymous visitors are sent to the login page. Update
+  11045 keeps "Use OIDC Bearer token for Nextcloud" off on sites that never
+  saved it. **After the update, run `drush scs:check` once: it has new rows
+  for the Keycloak user profile, WebProtégé single sign-on and the snapshot
+  host path.**
+- Theme: dashboard pages show status messages, the logo and the main menu
+  also when no blocks are placed in their regions, and the entity details
+  pages are tidied up.
+
 ### Fixed
 
 - `drush cim` works again: the shipped configuration no longer contains
