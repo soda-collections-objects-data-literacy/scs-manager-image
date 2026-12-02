@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `drush cim` works again: the shipped configuration no longer contains
+  translation settings for the content types `page` and `article`, the comment
+  type and the shortcut set, which the site does not keep. On existing sites
+  the entrypoint deletes these four settings once, only where the bundle is
+  missing. Related: soda-collections-objects-data-literacy/scs-manager-image#1
+
 ## 3.11.1 - 2026-11-30
 
 ### Changed

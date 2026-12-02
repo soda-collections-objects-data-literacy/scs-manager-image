@@ -176,6 +176,27 @@ EOF
   fi
 }
 
+# Older images shipped translation settings for bundles the site does not keep
+# (page, article, comment, shortcut). Drupal rejects every config import while
+# such an orphan is active, so delete it, but only when its bundle is missing.
+remove_orphaned_language_settings() {
+  drush php:eval '
+    $orphans = [
+      "language.content_settings.comment.comment" => "comment.type.comment",
+      "language.content_settings.node.article" => "node.type.article",
+      "language.content_settings.node.page" => "node.type.page",
+      "language.content_settings.shortcut.default" => "shortcut.set.default",
+    ];
+    $factory = \Drupal::configFactory();
+    foreach ($orphans as $settings => $bundle) {
+      if (!$factory->get($settings)->isNew() && $factory->get($bundle)->isNew()) {
+        $factory->getEditable($settings)->delete();
+        echo "Deleted orphaned config $settings ($bundle does not exist).\n";
+      }
+    }
+  ' || echo -e "\033[0;31mERROR: removing orphaned language settings failed; drush cim stays blocked.\033[0m"
+}
+
 # PHP-FPM owns the sites volume. Settings files are read-only; development
 # keeps sites/default group-writable so `developer` can add
 # settings.local.php. The codebase stays root-owned (see Dockerfile).
@@ -273,6 +294,7 @@ else
   import_shipped_content_if_changed
   ensure_shipped_modules
   ensure_redis_cache
+  remove_orphaned_language_settings
 fi
 
 prepare_phpunit
