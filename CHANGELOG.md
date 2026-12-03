@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The first start of a new site imports the shipped pages again: the
+  entrypoint creates the content type `page` (Drupal 11.4 no longer creates it
+  with the standard profile), and the four legal pages no longer stop the
+  import. Settings of a module that is not installed (`update.settings`) are
+  deleted before the configuration import, as they block it.
+- A failed first start no longer looks healthy: until the configuration and
+  the pages are imported, every start tries again and `/health` answers 503.
+  A site whose first configuration import failed with an older image (no role
+  `scs_user`) is completed on its next start. Installed sites are not
+  imported over. Refs #2.
+
 ## 3.12.0 - 2026-12-02
 
 ### Changed

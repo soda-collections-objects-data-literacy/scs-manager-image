@@ -14,6 +14,12 @@ SITE_PACKAGES_VERSION_FILE="/opt/drupal/web/sites/.scs-packages-version"
 CONTENT_SYNC_DIR="/opt/drupal/web/themes/custom/scs_custom_theme/content/sync"
 CONTENT_IMPORT_SCRIPT="/opt/drupal/web/themes/custom/scs_custom_theme/content/import.php"
 SITE_CONTENT_VERSION_FILE="/opt/drupal/web/sites/.scs-content-version"
+SHIPPED_CONFIG_DIR="/opt/drupal/sync/configs"
+PAGE_RECIPE_CONFIG_DIR="/opt/drupal/web/core/recipes/page_content_type/config"
+# Present while the shipped configuration or pages of a new site are not
+# imported. Every start tries again; nginx answers /health with 503 meanwhile
+# (configs/nginx/drupal.conf), so the container does not turn healthy.
+FIRST_START_MARKER="/opt/drupal/web/sites/.scs-first-start-incomplete"
 
 # Entrypoint Drush must not pay Xdebug overhead. PHP-FPM is started later and
 # does not inherit this function, so IDE debugging still works.
@@ -23,6 +29,12 @@ drush() {
 
 is_development() {
   [ "${MODE}" = "development" ] && id developer >/dev/null 2>&1
+}
+
+# True only when Drupal answers and the configuration object does not exist.
+# A failed bootstrap counts as present, so nothing is imported over it.
+config_is_missing() {
+  [ "$(drush php:eval "echo \\Drupal::config('$1')->isNew() ? 'missing' : 'present';" 2>/dev/null)" = missing ]
 }
 
 # Development: keep `developer` on the host UID so bind-mounted clones and
@@ -120,6 +132,62 @@ import_shipped_content_if_changed() {
     echo "Shipped content imported."
   else
     echo -e "\033[0;31mERROR: shipped content import failed; the next start tries again.\033[0m"
+    return 1
+  fi
+}
+
+# The shipped legal pages are of type `page`. The standard profile of Drupal
+# 11.4 no longer creates it (it moved to a core recipe), so create it from the
+# recipe's configuration. Applying the recipe itself fails: the `body` storage
+# exists already (from `documentation`) and differs from the recipe's copy.
+ensure_page_content_type() {
+  local dir file
+  config_is_missing node.type.page || return 0
+  echo "Creating the content type page..."
+  dir="$(mktemp -d)"
+  for file in "${PAGE_RECIPE_CONFIG_DIR}"/*.yml; do
+    if config_is_missing "$(basename "${file}" .yml)"; then
+      cp "${file}" "${dir}/"
+    fi
+  done
+  if drush config:import --partial --source="${dir}" -y; then
+    rm -rf "${dir}"
+  else
+    rm -rf "${dir}"
+    echo -e "\033[0;31mERROR: creating the content type page failed.\033[0m"
+    return 1
+  fi
+}
+
+# Configuration shipped in the image (role scs_user, node type application,
+# view applications, …). Imported on a new site only: on an installed site it
+# would overwrite what the admins changed since.
+import_shipped_config() {
+  remove_orphaned_language_settings
+  remove_orphaned_module_settings
+  if ! drush config:import --partial --source="${SHIPPED_CONFIG_DIR}" -y; then
+    echo -e "\033[0;31mERROR: importing the shipped configuration failed.\033[0m"
+    return 1
+  fi
+  if [ -f "${SHIPPED_CONFIG_DIR}/openid_connect.client.scs_sso.yml" ]; then
+    drush config:import "${SHIPPED_CONFIG_DIR}/openid_connect.client.scs_sso.yml" -y
+  fi
+}
+
+# Import configuration and pages of a new site. Runs on every start while the
+# marker is there, so a failed first start is completed by the next one.
+complete_first_start() {
+  local failed=0
+  [ -f "${FIRST_START_MARKER}" ] || return 0
+  echo "Importing configs and shipped pages..."
+  import_shipped_config || failed=1
+  ensure_page_content_type || failed=1
+  import_shipped_content_if_changed || failed=1
+  if [ "${failed}" -eq 0 ]; then
+    rm -f "${FIRST_START_MARKER}"
+    echo "First start complete."
+  else
+    echo -e "\033[0;31mERROR: the first start is incomplete; /health answers 503 and the next start tries again.\033[0m"
   fi
 }
 
@@ -197,6 +265,22 @@ remove_orphaned_language_settings() {
   ' || echo -e "\033[0;31mERROR: removing orphaned language settings failed; drush cim stays blocked.\033[0m"
 }
 
+# Settings of a module that is not installed block every config import ("…
+# depends on the Update Status module that will not be installed after
+# import"). Seen with update.settings on a site whose update module was off.
+remove_orphaned_module_settings() {
+  drush php:eval '
+    $orphans = ["update.settings" => "update"];
+    $factory = \Drupal::configFactory();
+    foreach ($orphans as $settings => $module) {
+      if (!$factory->get($settings)->isNew() && !\Drupal::moduleHandler()->moduleExists($module)) {
+        $factory->getEditable($settings)->delete();
+        echo "Deleted orphaned config $settings ($module is not installed).\n";
+      }
+    }
+  ' || echo -e "\033[0;31mERROR: removing orphaned module settings failed; drush cim stays blocked.\033[0m"
+}
+
 # PHP-FPM owns the sites volume. Settings files are read-only; development
 # keeps sites/default group-writable so `developer` can add
 # settings.local.php. The codebase stays root-owned (see Dockerfile).
@@ -227,6 +311,7 @@ if [ ! -f "${SETTINGS_FILE}" ]; then
     --site-name="${DRUPAL_SITE_NAME}" \
     --account-name="${DRUPAL_USER}" \
     --account-pass="${DRUPAL_PASSWORD}"
+  touch "${FIRST_START_MARKER}"
 
   echo "Enabling modules..."
   # scs_custom_theme is the frontend theme, Gin the admin theme.
@@ -250,13 +335,7 @@ if [ ! -f "${SETTINGS_FILE}" ]; then
   # Single content sync package directory (composer installs module under contrib/)
   echo "\$settings['content_sync_directory'] = 'modules/contrib/soda_scs_manager/content/sync';" >> "${SETTINGS_FILE}"
 
-  echo "Importing configs and shipped pages..."
-  # Import configurations
-  drush config:import --partial --source=/opt/drupal/sync/configs -y
-  import_shipped_content_if_changed
-  if [ -f /opt/drupal/sync/configs/openid_connect.client.scs_sso.yml ]; then
-    drush config:import /opt/drupal/sync/configs/openid_connect.client.scs_sso.yml -y
-  fi
+  complete_first_start
 
   echo "Extending settings.php"
   cat >> "$SETTINGS_FILE" << 'EOF'
@@ -291,7 +370,18 @@ else
   echo "Site already installed"
   update_database_if_packages_changed
   ensure_custom_theme
-  import_shipped_content_if_changed
+  # Images up to 3.12.0 went on after a failed config import and set no
+  # marker; such a site has no role scs_user.
+  if [ ! -f "${FIRST_START_MARKER}" ] && config_is_missing user.role.scs_user; then
+    echo "The role scs_user is missing: the first start of this site was incomplete."
+    touch "${FIRST_START_MARKER}"
+  fi
+  if [ -f "${FIRST_START_MARKER}" ]; then
+    complete_first_start
+  else
+    ensure_page_content_type
+    import_shipped_content_if_changed
+  fi
   ensure_shipped_modules
   ensure_redis_cache
   remove_orphaned_language_settings
