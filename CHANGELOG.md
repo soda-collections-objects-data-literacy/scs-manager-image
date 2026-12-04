@@ -4,6 +4,13 @@
 
 ### Fixed
 
+- A new site opens on the shipped home page and in German. The entrypoint
+  sets both at the end of the first start, and only while they are still the
+  values the install left (`/soda-scs-manager/dashboard` and `en`). An
+  installed site is not changed. The account menu block, which Drupal
+  disables while the theme is being installed, is placed in the header
+  before that first start finishes.
+  Related: soda-collections-objects-data-literacy/scs-manager-image#3
 - The first start of a new site imports the shipped pages again: the
   entrypoint creates the content type `page` (Drupal 11.4 no longer creates it
   with the standard profile), and the four legal pages no longer stop the

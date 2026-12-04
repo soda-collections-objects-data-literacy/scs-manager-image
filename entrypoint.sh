@@ -174,6 +174,66 @@ import_shipped_config() {
   fi
 }
 
+# Drupal disables this block on theme install: the region is not visible to
+# the block save yet, so it lands disabled in the default region. The theme
+# config already names header_user_menu. Put it back while the first start
+# is still open.
+place_account_menu_block() {
+  drush php:eval '
+    $block = \Drupal::entityTypeManager()->getStorage("block")->load("scs_custom_theme_account");
+    if ($block && !$block->status() && $block->getRegion() === "header_logo") {
+      $block->setRegion("header_user_menu")->enable()->save();
+      echo "Account menu block placed in header_user_menu.\n";
+    }
+  ' || echo -e "\033[0;31mWARNING: placing the account menu block failed.\033[0m"
+}
+
+# UUID of the home page in scs_custom_theme/content/sync. A fresh install
+# leaves the module dashboard as the front page and English as the default
+# language; Prime shows this page and uses German. Only those two install
+# values are replaced, and only while the first-start marker exists.
+apply_new_site_defaults() {
+  if ! drush php:eval '
+    $site = \Drupal::configFactory()->getEditable("system.site");
+    $failed = FALSE;
+    $changed = FALSE;
+    if ($site->get("page.front") === "/soda-scs-manager/dashboard") {
+      $nodes = \Drupal::entityTypeManager()->getStorage("node")->loadByProperties(["uuid" => "adf0811e-df79-4448-a209-ea9b2b890d31"]);
+      $node = $nodes ? reset($nodes) : NULL;
+      if ($node && $node->bundle() === "home_page") {
+        $path = "/node/" . $node->id();
+        $site->set("page.front", $path);
+        $changed = TRUE;
+        echo "Front page set to $path.\n";
+      }
+      else {
+        echo "Home page node adf0811e-df79-4448-a209-ea9b2b890d31 is missing.\n";
+        $failed = TRUE;
+      }
+    }
+    if ($site->get("default_langcode") === "en") {
+      if (\Drupal::languageManager()->getLanguage("de")) {
+        $site->set("default_langcode", "de");
+        $changed = TRUE;
+        echo "Default language set to de.\n";
+      }
+      else {
+        echo "German is not installed.\n";
+        $failed = TRUE;
+      }
+    }
+    if ($changed) {
+      $site->save();
+    }
+    if ($failed) {
+      throw new \RuntimeException("site defaults incomplete");
+    }
+  '; then
+    echo -e "\033[0;31mERROR: setting the front page or the default language failed.\033[0m"
+    return 1
+  fi
+}
+
 # Import configuration and pages of a new site. Runs on every start while the
 # marker is there, so a failed first start is completed by the next one.
 complete_first_start() {
@@ -183,6 +243,8 @@ complete_first_start() {
   import_shipped_config || failed=1
   ensure_page_content_type || failed=1
   import_shipped_content_if_changed || failed=1
+  place_account_menu_block
+  apply_new_site_defaults || failed=1
   if [ "${failed}" -eq 0 ]; then
     rm -f "${FIRST_START_MARKER}"
     echo "First start complete."
