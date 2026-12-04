@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## 3.13.0 - 2026-12-04
+
+### Changed
+
+- Ships the theme's block layout, the content type `page` and the `/home`
+  alias of the home page. A new site gets them on install. An existing site
+  gets the blocks with `drush updb`, which the entrypoint runs: missing
+  blocks are created, blocks that Drupal had moved into `header_logo` go back
+  to their region, and other blocks still enabled in `header_logo` are
+  disabled, not deleted. **Check the block layout of `scs_custom_theme`
+  after the update** and enable a block again if it is missing.
+  Related: soda-collections-objects-data-literacy/scs_custom_theme#2
+
 ### Fixed
 
 - A new site opens on the shipped home page and in German. The entrypoint
